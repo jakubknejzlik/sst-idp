@@ -1,59 +1,38 @@
 # Architecture
 
-## Layers
+One package with three entry points. Nothing in it is specific to one instance.
 
-```
-          instance repo (private): idp.config.ts + sst.config.ts + secrets
-                               |
-                 @sst-idp/sst  IdentityProvider component (SST v4)
-                               |
-     +-------------------------+--------------------------+
-     |                         |                          |
-@sst-idp/core            @sst-idp/ui               @sst-idp/runtime-cf
-Better Auth builder      branded pages, i18n       Worker entry, router,
-plugins + policies                                 D1 / KV / Email bindings
-     |
-Better Auth (oauth-provider, mcp, cimd, passkey, jwt) + instance plugins
-```
+| Entry | Files | Role |
+|---|---|---|
+| `sst-idp` | `config.ts` | Configuration type, validation and defaults |
+| `sst-idp/worker` | `worker.ts`, `auth.ts`, `cimd.ts`, `google.ts`, `mail.ts`, `log.ts`, `ui/` | The running provider |
+| `sst-idp/sst` | `sst.ts` | D1, Worker, domain, secrets and mail binding |
 
-### core
-- `defineIdp(config)` returns a typed, validated config object.
-- `createAuth(config, env, extensions)` builds the `betterAuth({...})` options:
-  - fixed plugin order: `passkey` → `jwt` → `mcp`(oauth-provider) → `cimd` → instance plugins.
-    Order matters (hooks run in plugin order; `cimd` extends the oauth-provider).
-  - **resource policy**: list of resources (HTTPS MCP resources and `urn:` API audiences), each with its
-    scopes, which clients may obtain it, and token TTL.
-  - **scope families**: OIDC identity scopes (`openid profile email`) vs data scopes per resource;
-    RFC 9728 metadata advertises data scopes only.
-  - **claims hook**: base claims (`sub iss aud scope exp`) + per-audience extension point.
-    Default: e-mail only for verified users and only for audiences that opt in.
-  - **CIMD host allowlist** with strict URL parsing (hostname, `https:` only).
-- `authSchemaOptions` (schema-affecting plugins only) for schema generation.
+- **Better Auth does the protocol.** `auth.ts` turns the configuration into its options. The plugin order
+  (`passkey`, `jwt`, `mcp`, `cimd`, then the instance's) is fixed, because hooks run in it.
+- **One auth instance per request.** Workers cannot share its promises between requests. Only the `cimd`
+  plugin is shared, because it holds the fetch limits and the document cache.
+- **The origin is configured, never read from the request.** A request for another host gets 421.
+- **One e-mail decision.** `emailPolicy` is asked at sign-up, when Google joins an account and whenever a
+  session, code or refresh token is used (`access.ts`). The first use after an address was removed ends all
+  of them. Access tokens already issued run out by themselves, after 10 minutes by default.
+- **The mailbox and the password verify an address together.** A verification link works only with the
+  password chosen at sign-up, so nobody can confirm the password of a stranger who used the address first.
+- **A new password ends the old access.** Setting one through a mailed link also ends sessions, refresh
+  tokens and consents. Passkeys stay; the account page lists them.
+- **Pages** are rendered on the server. They allow no inline script or style; the only script is static and
+  reads its texts from a JSON block.
+- **Logs** never contain query strings, bodies, addresses, tokens or mail links.
 
-### runtime-cf
-- Worker `fetch` handler: health, static assets (logo/favicon/fonts), UI routes, `/api/auth/*`,
-  well-known aliases (RFC 8414 path insertion), CORS for trusted origins, rate limiting (KV).
-- Storage: D1 (raw binding passed to Better Auth). Optional jurisdiction (e.g. EU).
-- Email: Cloudflare Email Sending binding (verification, reset, security notices).
+## Boundaries
 
-### sst
-- `new IdentityProvider(name, { config, domain, secrets, d1, transform })`
-- Creates Worker, D1, KV, custom domain; injects plain bindings from config and secret bindings from SST secrets.
-- Stage guards: optional `allowedStages`, staging-only settings refused on production.
-- Runs migrations (incl. templated client/resource seeds) as a deploy step.
+The provider says who somebody is (`iss` and `sub`) and what a client may do with one resource.
+Workspaces, memberships and roles belong to the applications. Each resource server verifies tokens itself:
+signature, `iss`, `exp`, its own `aud` and the scopes it needs.
 
-### ui
-- Server-rendered pages: sign-in, sign-up, verify, reset, account (passkeys), consent.
-- Branding: name, logo, colors, font, legal links; locales.
-- Override any page via `ui.pages.<name>` (escape hatch).
+## Migrations
 
-## Trust model
-- The IdP is the only issuer. Resource servers validate tokens locally via JWKS:
-  signature, `iss`, `exp`/`nbf`, `aud` == own resource, required scopes; 401 + `WWW-Authenticate` on failure.
-- No token passthrough: a resource server never forwards a received token to another resource server.
-  Calls to a second API use their own audience (separate token) or in-process domain calls.
-- Workspace/tenant authorization lives in the application, keyed by `(iss, sub)`.
+Files in `migrations/` are generated from the Better Auth options and never change once released. A schema
+change gets a new file and a new step in `scripts/generate-migrations.ts`.
 
-## Future: AWS adapter
-`runtime-aws` (Lambda + DynamoDB via a Better Auth adapter) behind the same `core` config. Not started;
-must not change the `core` API.
+Other platforms than Cloudflare are not planned now.
