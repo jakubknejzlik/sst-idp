@@ -21,7 +21,7 @@ export function validateEnv(config: ResolvedIdpConfig, env: IdpEnv): void {
   if (config.access.mode === "allowlist" && !config.access.domains?.length && !env.ALLOWED_EMAILS?.trim()) throw new Error("The allowlist is empty");
 }
 
-/** Single decision used for sign-up, every new session and account linking. */
+/** Single decision used for sign-up, sessions, tokens and account linking. */
 export function emailPolicy(config: ResolvedIdpConfig, env: Pick<IdpEnv, "ALLOWED_EMAILS">): (email: string) => boolean {
   const { access } = config;
   if (access.mode === "public") return () => true;

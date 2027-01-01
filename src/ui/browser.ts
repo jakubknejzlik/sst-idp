@@ -50,6 +50,19 @@ function authorization() {
   const names = new Set(['sig', 'ba_param', ...query.getAll('ba_param')]);
   return { oauth_query: new URLSearchParams([...query].filter(([name]) => names.has(name))).toString() };
 }
+// The token of a verification link counts only together with the password. It stays in
+// memory and leaves the address bar at once; the rest of the address is still needed.
+const verification = location.pathname === '/login' ? query.get('verify') : null;
+if (verification) {
+  query.delete('verify');
+  history.replaceState(null, '', '/login?' + query);
+  for (const a of document.querySelectorAll('nav a')) a.search += '&verify=' + encodeURIComponent(verification);
+  try {
+    const claims = atob(verification.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'));
+    document.querySelector('[name=email]').value = JSON.parse(claims).email ?? '';
+  } catch { /* The visitor fills the address in. */ }
+  show(text.verifyPassword, false);
+}
 function enter(result) { location.assign(result?.url ?? '/account'); }
 function finish(form, message) { form.hidden = true; form.reset(); show(message, false); }
 
@@ -60,7 +73,6 @@ if (location.pathname === '/reset-password') {
   history.replaceState(null, '', '/reset-password?lang=' + lang);
   if (!resetToken) { document.querySelector('form').hidden = true; show(text.failLink); }
 }
-if (query.has('verified')) show(query.has('error') ? text.verifyFailed : text.verifyDone, query.has('error'));
 if (query.has('google_error')) show(query.get('error') === 'account_not_linked' ? text.failGoogleUnverified : text.failGoogle);
 
 const passkeys = window.PublicKeyCredential?.parseRequestOptionsFromJSON ? {
@@ -79,7 +91,7 @@ const passkeys = window.PublicKeyCredential?.parseRequestOptionsFromJSON ? {
 
 const actions = {
   async 'sign-in'(form, fields) {
-    enter(await api('/sign-in/email', { email: fields.email, password: fields.password, ...authorization() }));
+    enter(await api('/sign-in/email', { email: fields.email, password: fields.password, ...(verification ? { verification } : {}), ...authorization() }));
   },
   async 'sign-up'(form, fields) {
     const result = await api('/sign-up/email', { name: fields.name, email: fields.email, password: fields.password, ...authorization() });

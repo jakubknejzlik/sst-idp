@@ -31,7 +31,7 @@ export function createIdpWorker(config: ResolvedIdpConfig, options: IdpWorkerOpt
         if (custom) return custom;
         // Better Auth starts an async context. Workers cannot share its promises
         // between requests, so every request builds its own instance.
-        const auth = createAuth(config, env, { cimdPlugin, mail: options.mail?.(env), waitUntil: promise => ctx.waitUntil(promise) });
+        const auth = await createAuth(config, env, { cimdPlugin, mail: options.mail?.(env), waitUntil: promise => ctx.waitUntil(promise) });
         const google = isGoogleEnabled(config, env);
         if (path === "/api/auth-methods" && request.method === "GET") {
           return Response.json({ password: true, passkey: config.login.passkeys, google: { enabled: google, redirectUri: `${env.IDP_ORIGIN}/api/auth/callback/google` } },
@@ -42,7 +42,7 @@ export function createIdpWorker(config: ResolvedIdpConfig, options: IdpWorkerOpt
           if (!path.startsWith("/api/") && !path.startsWith("/.well-known/")) return renderError(config, request, 404);
         }
         const response = await auth.handler(request);
-        if (/^\/api\/auth\/(?:request-password-reset|reset-password|verify-email)(?:\/|$)/.test(path)) {
+        if (/^\/api\/auth\/(?:request-password-reset|reset-password)(?:\/|$)/.test(path)) {
           response.headers.set("Referrer-Policy", "no-referrer");
           response.headers.set("Cache-Control", "no-store");
         }

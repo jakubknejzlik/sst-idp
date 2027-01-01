@@ -82,13 +82,12 @@ const en = {
   failPasskeyExists: "This device already has a passkey for your account.",
 
   verifySent: "We sent you an email with a link. Open it to confirm your address and finish signing up.",
-  verifyDone: "Your address is confirmed. You can sign in now.",
+  verifyPassword: "Enter the password you chose when you signed up. That confirms your address and signs you in. If it does not work, set a new password.",
   verifyNeeded: "Confirm your address first. We sent you a new link.",
-  verifyFailed: "This link no longer works. Sign in and we will send you a new one.",
 
   mailIgnore: "If you did not ask for this email, ignore it.",
   mailVerifySubject: "{brand}: confirm your email address",
-  mailVerifyBody: "Open the link to confirm the email address of your {brand} account. It works for 24 hours. Only confirm a sign-up that you started yourself.",
+  mailVerifyBody: "Open the link and sign in to confirm the email address of your {brand} account. It works for 24 hours. Only confirm a sign-up that you started yourself.",
   mailVerifyAction: "Confirm the address",
   mailResetSubject: "{brand}: new password",
   mailResetBody: "Open the link to set a new password. It works once, for 15 minutes.",
@@ -181,13 +180,12 @@ const cs: Messages = {
   failPasskeyExists: "Toto zařízení už přístupový klíč k vašemu účtu má.",
 
   verifySent: "Poslali jsme vám e-mail s odkazem. Otevřete ho, tím adresu potvrdíte a dokončíte registraci.",
-  verifyDone: "Adresa je potvrzená. Můžete se přihlásit.",
+  verifyPassword: "Zadejte heslo, které jste si zvolili při registraci. Tím adresu potvrdíte a přihlásíte se. Pokud nefunguje, nastavte si nové heslo.",
   verifyNeeded: "Nejdřív potvrďte svou adresu. Poslali jsme vám nový odkaz.",
-  verifyFailed: "Odkaz už neplatí. Přihlaste se a pošleme vám nový.",
 
   mailIgnore: "Pokud jste o tento e-mail nežádali, ignorujte ho.",
   mailVerifySubject: "{brand}: potvrďte e-mailovou adresu",
-  mailVerifyBody: "Otevřením odkazu potvrdíte e-mailovou adresu svého účtu {brand}. Odkaz platí 24 hodin. Potvrďte jen registraci, kterou jste sami začali.",
+  mailVerifyBody: "Otevřete odkaz a přihlaste se, tím potvrdíte e-mailovou adresu svého účtu {brand}. Odkaz platí 24 hodin. Potvrďte jen registraci, kterou jste sami začali.",
   mailVerifyAction: "Potvrdit adresu",
   mailResetSubject: "{brand}: nové heslo",
   mailResetBody: "Otevřením odkazu si nastavíte nové heslo. Odkaz platí 15 minut a funguje jen jednou.",

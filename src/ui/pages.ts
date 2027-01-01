@@ -136,10 +136,11 @@ function reset(v: View): Response {
 <div class="links"><a href="/login?lang=${v.lang}">${t.backToSignIn}</a></div></section>`, { canSwitchLanguage: false });
 }
 
-/** Where the authorization code goes. Private-use schemes have no host. */
-export function redirectTarget(redirectUri: string): string {
-  const url = new URL(redirectUri);
-  return url.origin === "null" ? url.protocol : url.origin;
+/** Where the code goes, as shown to the user; null for an unreadable address. An app's own scheme has no host. */
+export function returnAddress(uri: string | null): string | null {
+  if (!uri || !URL.canParse(uri)) return null;
+  const { protocol, host } = new URL(uri);
+  return /^https?:$/.test(protocol) ? `${protocol}//${host}` : protocol;
 }
 /** Host that published a metadata document; null for a registered, opaque client ID. */
 export function clientHost(clientId: string): string | null {
@@ -152,8 +153,8 @@ async function consent(v: View, auth: IdpAuth): Promise<Response> {
   const clientId = flow.get("client_id") ?? "";
   try { await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: request.headers }); }
   catch { return renderError(config, request, 401); }
-  let target: string;
-  try { target = redirectTarget(flow.get("redirect_uri") ?? ""); } catch { return renderError(config, request, 400); }
+  const target = returnAddress(flow.get("redirect_uri"));
+  if (!target) return renderError(config, request, 400);
   // Nobody checks the name a client gives itself, so only hosts are shown. The URL
   // parser writes them in punycode, which keeps lookalike letters visible.
   const [before, after] = t.consentIntro.split("{app}");

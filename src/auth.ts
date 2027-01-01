@@ -1,8 +1,10 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from "better-auth/api";
+import { verifyJWT } from "better-auth/crypto";
 import { jwt } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 import { mcp } from "@better-auth/mcp";
+import { guardAccess, revokeAccess } from "./access.js";
 import type { createCimdPlugin } from "./cimd.js";
 import { allScopes, defaultScopes, IDENTITY_SCOPES, type ResolvedIdpConfig } from "./config.js";
 import { emailPolicy, type IdpEnv } from "./env.js";
@@ -56,7 +58,8 @@ export function authOptions(config: ResolvedIdpConfig, env: IdpEnv, runtime: Aut
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       ...(runtime.waitUntil ? { backgroundTasks: { handler: runtime.waitUntil } } : {}),
     },
-    disabledPaths: ["/token", "/link-social"],
+    // A mailed link alone must not verify an address, see the sign-in hook below.
+    disabledPaths: ["/token", "/link-social", "/verify-email"],
     rateLimit: { enabled: true, storage: "database" as const, window: 60, max: 60 },
     onAPIError: { errorURL: `${origin}/login?google_error=1` },
 
@@ -75,7 +78,9 @@ export function authOptions(config: ResolvedIdpConfig, env: IdpEnv, runtime: Aut
         await sendMail(mail, config, "reset", resolveLang(config, request), user.email, url.href);
       },
       // Opening the mailed link proves the mailbox as well as a verification link does.
+      // Whoever knew the old password must not keep a token or a consent either.
       onPasswordReset: async ({ user }) => {
+        await revokeAccess(env.DB, user.id);
         await env.DB.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').bind(user.id).run();
       },
       onExistingUserSignUp: async ({ user }, request) => {
@@ -89,9 +94,8 @@ export function authOptions(config: ResolvedIdpConfig, env: IdpEnv, runtime: Aut
       expiresIn: 24 * 60 * 60,
       sendVerificationEmail: async ({ user, token }, request) => {
         if (!isAllowed(user.email)) return;
-        const url = new URL("/api/auth/verify-email", origin);
-        url.searchParams.set("token", token);
-        url.searchParams.set("callbackURL", `${origin}/login?verified=1${pendingAuthorization ? `&${pendingAuthorization}` : ""}`);
+        const url = new URL(`/login?${pendingAuthorization}`, origin);
+        url.searchParams.set("verify", token);
         await sendMail(mail, config, "verify", resolveLang(config, request), user.email, url.href);
       },
     },
@@ -133,6 +137,18 @@ export function authOptions(config: ResolvedIdpConfig, env: IdpEnv, runtime: Aut
     hooks: { before: createAuthMiddleware(async ctx => {
       if (["/sign-in/email", "/sign-up/email"].includes(ctx.path) && typeof ctx.body?.oauth_query === "string") {
         pendingAuthorization = new URLSearchParams(ctx.body.oauth_query).toString();
+      }
+      if (ctx.path === "/sign-in/email" && typeof ctx.body?.verification === "string") {
+        // The link proves the mailbox and the password proves who signed up. Only both
+        // together verify the address: a stranger may have signed up with it first, and
+        // its owner would otherwise confirm the stranger's password.
+        const proof = await verifyJWT<{ email?: string }>(ctx.body.verification, ctx.context.secret);
+        const email = String(ctx.body.email).toLowerCase();
+        const found = proof?.email === email ? await ctx.context.internalAdapter.findUserByEmail(email, { includeAccounts: true }) : null;
+        const hash = found?.accounts.find(account => account.providerId === "credential")?.password;
+        if (found && !found.user.emailVerified && hash && await ctx.context.password.verify({ hash, password: String(ctx.body.password) })) {
+          await ctx.context.internalAdapter.updateUser(found.user.id, { emailVerified: true });
+        }
       }
       if (ctx.path === "/sign-up/email" && typeof ctx.body?.email === "string" && !isAllowed(ctx.body.email)) {
         // The database hook refuses too, but the sign-up endpoint hides its error
@@ -250,8 +266,11 @@ export function authOptions(config: ResolvedIdpConfig, env: IdpEnv, runtime: Aut
   return options;
 }
 
-export function createAuth(config: ResolvedIdpConfig, env: IdpEnv, runtime?: AuthRuntime) {
+export async function createAuth(config: ResolvedIdpConfig, env: IdpEnv, runtime?: AuthRuntime) {
   const options = authOptions(config, env, runtime);
-  return betterAuth((config.extensions?.betterAuth?.(options) ?? options) as typeof options);
+  const auth = betterAuth((config.extensions?.betterAuth?.(options) ?? options) as typeof options);
+  // Better Auth builds this adapter after the plugins start, so a plugin cannot do it.
+  guardAccess((await auth.$context).internalAdapter, env.DB, emailPolicy(config, env));
+  return auth;
 }
-export type IdpAuth = ReturnType<typeof createAuth>;
+export type IdpAuth = Awaited<ReturnType<typeof createAuth>>;

@@ -61,8 +61,18 @@ export class Visitor {
   /** Signs up and opens the link from the verification mail. */
   async join(email: string) {
     expect((await this.signUp(email)).status).toBe(200);
-    expect((await this.open(mailedLink(this.idp, email))).status).toBe(302);
-    expect((await this.signIn(email)).status).toBe(200);
+    expect((await this.confirm(email)).status).toBe(200);
+  }
+
+  /** Opens the mailed verification link and signs in there. */
+  async confirm(email: string, password = PASSWORD, extra = {}) {
+    const link = new URL(mailedLink(this.idp, email));
+    expect((await this.open(link.href)).status).toBe(200);
+    return this.signIn(email, password, { verification: link.searchParams.get("verify"), ...extra });
+  }
+
+  refresh(client_id: string, refresh_token: string, resource: string) {
+    return this.post("/oauth2/token", new URLSearchParams({ grant_type: "refresh_token", client_id, refresh_token, resource }));
   }
 
   /** Registers a client the way an application does, without the visitor's session. */

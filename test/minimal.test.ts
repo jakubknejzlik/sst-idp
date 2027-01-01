@@ -24,9 +24,8 @@ describe("public sign-up", () => {
     const early = await visitor.signIn("new@example.test");
     expect([early.status, early.body.code]).toEqual([403, "EMAIL_NOT_VERIFIED"]);
     expect((await visitor.open("/account")).headers.get("location")).toMatch(/^\/login/);
-    const verified = await visitor.open(mailedLink(idp, "new@example.test"));
-    expect(verified.headers.get("location")).toBe(`${idp.origin}/login?verified=1`);
-    expect((await visitor.signIn("new@example.test")).status).toBe(200);
+    expect(mailedLink(idp, "new@example.test")).toMatch(new RegExp(`^${idp.origin}/login\\?verify=`));
+    expect((await visitor.confirm("new@example.test")).status).toBe(200);
     expect(await (await visitor.open("/account")).text()).toContain("new@example.test");
   });
 
@@ -50,6 +49,36 @@ describe("public sign-up", () => {
     expect((await owner.post("/reset-password", { token: target.searchParams.get("token"), newPassword: PASSWORD })).status).toBe(200);
     expect((await owner.signIn("victim@example.test")).status).toBe(200);
     expect((await new Visitor(idp).signIn("victim@example.test", "strangers-password")).status).toBe(401);
+  });
+});
+
+describe("a stranger who signs up with somebody's address first", () => {
+  const STRANGER = "strangers-password";
+
+  it("gains nothing when the owner opens the link", async () => {
+    const email = "squatted@example.test";
+    const stranger = new Visitor(idp), owner = new Visitor(idp);
+    await stranger.signUp(email, { password: STRANGER });
+    const link = mailedLink(idp, email);
+    await owner.signUp(email); // Mails the way to a new password, not another verification link.
+    expect(mailedLink(idp, email)).toBe(`${idp.origin}/forgot-password`);
+    const verification = new URL(link).searchParams.get("verify")!;
+    expect((await owner.open(link)).status).toBe(200);
+    expect((await owner.open(`/api/auth/verify-email?token=${verification}`)).status).toBe(404);
+    expect((await owner.signIn(email, PASSWORD, { verification })).status).toBe(401);
+    const attempt = await stranger.signIn(email, STRANGER);
+    expect([attempt.status, attempt.body.code]).toEqual([403, "EMAIL_NOT_VERIFIED"]);
+  });
+
+  it("cannot use a link of another address or a forged one", async () => {
+    await new Visitor(idp).signUp("target@example.test", { password: STRANGER });
+    await new Visitor(idp).signUp("attacker@example.test", { password: STRANGER });
+    const own = new URL(mailedLink(idp, "attacker@example.test")).searchParams.get("verify")!;
+    const [head, , signature] = own.split(".");
+    const forged = [head, Buffer.from(JSON.stringify({ email: "target@example.test", exp: 9999999999 })).toString("base64url"), signature].join(".");
+    for (const verification of [own, forged, "nonsense"]) {
+      expect((await new Visitor(idp).signIn("target@example.test", STRANGER, { verification })).status).toBe(403);
+    }
   });
 });
 
@@ -77,8 +106,31 @@ describe("authorization", () => {
     expect(protectedHeader.alg).toBe("EdDSA");
     expect(payload.exp! - payload.iat!).toBe(600);
     expect(payload.scope).toBe("openid notes:read offline_access");
-    const refreshed = await user.post("/oauth2/token", new URLSearchParams({ grant_type: "refresh_token", client_id, refresh_token: body.refresh_token, resource: RESOURCE }));
+    const refreshed = await user.refresh(client_id, body.refresh_token, RESOURCE);
     expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+  });
+
+  it("a password reset ends sessions, refresh tokens and consents, also of an unused code", async () => {
+    const person = new Visitor(idp);
+    await person.join("reset@example.test");
+    const { client_id } = await person.register();
+    const { body } = await person.tokens({ client_id, scope: "notes:read offline_access", resource: RESOURCE });
+    const silent = await person.authorize({ client_id, scope: "notes:read offline_access", resource: RESOURCE });
+    const code = silent.location.searchParams.get("code")!;
+    expect(code).toBeTruthy(); // The stored consent is enough here.
+
+    const owner = new Visitor(idp);
+    await owner.post("/request-password-reset", { email: "reset@example.test" });
+    const target = new URL((await owner.open(mailedLink(idp, "reset@example.test"))).headers.get("location")!);
+    expect((await owner.post("/reset-password", { token: target.searchParams.get("token"), newPassword: "a-brand-new-password" })).status).toBe(200);
+
+    const refreshed = await person.refresh(client_id, body.refresh_token, RESOURCE);
+    expect([refreshed.status, refreshed.body.error]).toEqual([400, "invalid_grant"]);
+    const redeemed = await person.post("/oauth2/token", new URLSearchParams({ grant_type: "authorization_code", client_id, code, code_verifier: silent.verifier, redirect_uri: CALLBACK, resource: RESOURCE }));
+    expect(redeemed.status).toBe(400);
+    expect((await person.open("/account")).status).toBe(302);
+    expect((await owner.signIn("reset@example.test", "a-brand-new-password")).status).toBe(200);
+    expect((await owner.authorize({ client_id, scope: "notes:read", resource: RESOURCE })).location.pathname).toBe("/consent");
   });
 
   it("disables a resource that is no longer configured", async () => {
@@ -120,9 +172,9 @@ describe("authorization", () => {
     expect(location.pathname).toBe("/login");
     expect(await (await visitor.open(location.href)).text()).toContain(`/sign-up?`);
     await visitor.signUp("late@example.test", { oauth_query: signedPart(location) });
-    const back = new URL((await visitor.open(mailedLink(idp, "late@example.test"))).headers.get("location")!);
+    const back = new URL(mailedLink(idp, "late@example.test"));
     expect(signedPart(back)).toBe(signedPart(location));
-    const resumed = await visitor.signIn("late@example.test", PASSWORD, { oauth_query: signedPart(back) });
+    const resumed = await visitor.confirm("late@example.test", PASSWORD, { oauth_query: signedPart(back) });
     expect(new URL(resumed.body.url, idp.origin).pathname).toBe("/consent");
   });
 });

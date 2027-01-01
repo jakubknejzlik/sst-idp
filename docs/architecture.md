@@ -13,8 +13,13 @@ One package with three entry points. Nothing in it is specific to one instance.
 - **One auth instance per request.** Workers cannot share its promises between requests. Only the `cimd`
   plugin is shared, because it holds the fetch limits and the document cache.
 - **The origin is configured, never read from the request.** A request for another host gets 421.
-- **One e-mail decision.** `emailPolicy` is asked at sign-up, for every new session and when Google joins
-  an account, so a removed address cannot sign in by any method.
+- **One e-mail decision.** `emailPolicy` is asked at sign-up, when Google joins an account and whenever a
+  session, code or refresh token is used (`access.ts`). The first use after an address was removed ends all
+  of them. Access tokens already issued run out by themselves, after 10 minutes by default.
+- **The mailbox and the password verify an address together.** A verification link works only with the
+  password chosen at sign-up, so nobody can confirm the password of a stranger who used the address first.
+- **A new password ends the old access.** Setting one through a mailed link also ends sessions, refresh
+  tokens and consents. Passkeys stay; the account page lists them.
 - **Pages** are rendered on the server. They allow no inline script or style; the only script is static and
   reads its texts from a JSON block.
 - **Logs** never contain query strings, bodies, addresses, tokens or mail links.

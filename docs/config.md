@@ -29,12 +29,16 @@ client gets one only by naming it in `resources` during registration, and then i
 one. A scope with `default: false` is not advertised and is granted only to a client that asks for it by
 name, which suits destructive permissions.
 
+Clients should always send `resource`. Without it the consent page cannot say who the access is for, and the
+client gets an opaque token without an audience, which a resource server must not accept.
+
 The database keeps every resource it has ever seen. One that disappears from the configuration is
 disabled the next time anybody asks for a token.
 
 ## Email verification
 
-With `requireVerifiedEmail` nobody gets a session before opening a mailed link, and Google joins an
+With `requireVerifiedEmail` nobody gets a session before opening a mailed link and signing in there with the
+password, and Google joins an
 existing account only if its address has been verified. Setting a new password through a mailed link
 verifies the address too. Turning the option off is allowed only with an allowlist of single addresses.
 
