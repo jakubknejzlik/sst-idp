@@ -1,15 +1,17 @@
 # ADR 0003: Public code provenance
 
-Status: Proposed (2026-11-24)
+Status: Accepted (2027-01-01)
 
 ## Context
 The reference implementations live in private repositories owned by different organisations and carry no
 LICENSE file. This repository is public.
 
 ## Decision
-1. No code is copied into this repo until its copyright owner has confirmed in writing that it may be published
-   under the chosen license.
-2. Code is moved as cleaned snapshots (no git history), file by file, with the removal checklist in
-   `docs/extraction-plan.md` and a `gitleaks` scan in CI.
-3. Private configuration (domains, clients, resources, branding) and all secrets stay in private instance repos.
-4. License to be chosen before the first code PR (MIT or Apache-2.0 proposed).
+1. The license is MIT.
+2. Code comes only from the maintainer's own implementation or is written for this repository. Nothing is copied
+   from implementations that belong to other organisations. The pages, texts, styles and browser script here were
+   written from scratch for that reason.
+3. Code is moved as cleaned files without git history. Before it is committed, company and product names, domains,
+   client IDs, e-mail addresses, account IDs, issue keys and internal comments are removed.
+4. Configuration and secrets of real instances stay in their own repositories. Examples here are fictional.
+5. CI scans the whole history with gitleaks.

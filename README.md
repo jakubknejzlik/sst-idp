@@ -3,65 +3,75 @@
 > **Unofficial community project.** Not affiliated with, endorsed by, or maintained by SST / Anomaly.
 > "SST" refers only to the deployment tool this package targets.
 
-`sst-idp` is a deployment package for running your own OAuth 2.1 / OpenID Connect identity provider with **SST v4**.
-It is **not a new auth framework**: the protocol engine is [Better Auth](https://www.better-auth.com/)
-(`oauth-provider`, `mcp`, `cimd`, `passkey`, `jwt` plugins). This package extracts a production-proven
-Better Auth setup into a reusable, typed, configuration-driven form.
+Your own OAuth 2.1 and OpenID Connect identity provider on Cloudflare, described by one typed
+configuration object and deployed with **SST v4**. The protocol engine is
+[Better Auth](https://www.better-auth.com/); this package adds the safe defaults, the pages, the mails,
+the database schema and the deployment.
 
-Status: **design / scaffold only.** No code has been extracted yet. See [docs/extraction-plan.md](docs/extraction-plan.md).
+**Status: early.** The foundation works and is tested, but nothing has been published to npm and the
+configuration may still change.
 
-## What an instance gets
+## What you get
 
-- OIDC provider: discovery, `id_token`, userinfo, JWKS.
-- OAuth 2.1 authorization server: authorization code + PKCE (`S256` only), refresh tokens, consent.
-- MCP-ready: RFC 9728 protected-resource metadata, RFC 8707 resource indicators (one audience per token),
-  RFC 9207 `iss` in authorization responses, Client ID Metadata Documents (CIMD) and Dynamic Client Registration (DCR).
-  Compatible with the ChatGPT / Codex MCP OAuth requirements (see [docs/chatgpt-mcp-oauth.md](docs/chatgpt-mcp-oauth.md)).
-- M2M: `client_credentials` for your own services, audience-bound, short-lived.
-- Email + password, optional Google sign-in, passkeys as an additional credential.
-- Branded login, consent and account pages (i18n).
+- Sign-in with email and password, passkeys and optionally Google. Addresses are verified by mail.
+- OpenID Connect discovery, ID tokens, userinfo and JWKS. Tokens signed with EdDSA, ES256 or RS256.
+- Authorization code flow with PKCE, rotating refresh tokens and a consent page that names the real host
+  of the application.
+- Ready for MCP clients such as ChatGPT and Claude: Client ID Metadata Documents, dynamic client
+  registration, protected resource metadata and resource-bound tokens.
+- Pages and mails in English and Czech with your name, logo, colors, font and texts.
 
-## Design principles
+## Use
 
-1. **Better Auth stays the engine.** No abstraction over multiple auth engines.
-2. **Declarative config for the common case, explicit escape hatches for the rest**
-   (extra Better Auth plugins/hooks, providers, routes, claims, UI, storage/runtime).
-3. **Identity only.** The IdP asserts *who* (`iss` + `sub`, verified e-mail) and *which audience/scopes*.
-   Application workspaces, memberships and roles belong to each application.
-4. **No token sharing across resource servers.** Every access token is bound to exactly one `aud`.
-5. **Secrets never live in config.** Client secrets / hashes are passed as SST secrets / bindings.
+An instance is three files. [examples/minimal](examples/minimal) has the smallest one and
+[examples/branded](examples/branded) has its own look, two languages, an allowlist and two resources.
 
-## Deployment targets
+```ts
+// idp.config.ts
+import { defineIdp } from "sst-idp";
 
-| Target | Status |
-|---|---|
-| Cloudflare Workers + D1 + KV (+ Email Sending) | first target (MVP) |
-| AWS Lambda + DynamoDB | planned adapter, not blocking MVP |
-
-## Layout (planned)
-
-```
-packages/
-  core/        Better Auth configuration builder: protocol plugins, resource/scope/audience policy, claims
-  runtime-cf/  Cloudflare Worker entry, D1/KV storage, email binding
-  sst/         SST v4 component: new IdentityProvider(...)
-  ui/          login / consent / account pages, branding, i18n
-  migrations/  versioned D1 schema (Better Auth tables + plugin tables)
-  conformance/ tests against the MCP / ChatGPT OAuth requirements
-examples/
-  minimal/     smallest deployable instance
+export default defineIdp({
+  brand: { name: "Example ID", colors: { accent: "#1d6b57" } },
+  access: { mode: "public" },
+  email: { from: "Example ID <no-reply@id.example.com>" },
+  resources: [{
+    id: "https://api.example.com/mcp",
+    scopes: [{ id: "notes:read", description: "Read your notes" }],
+  }],
+});
 ```
 
-## Docs
+```ts
+// worker.ts
+import { createIdpWorker } from "sst-idp/worker";
+import config from "./idp.config";
 
-- [Architecture](docs/architecture.md)
-- [Configuration and escape hatches](docs/config.md)
-- [ChatGPT MCP OAuth conformance](docs/chatgpt-mcp-oauth.md)
-- [Extraction plan](docs/extraction-plan.md)
-- ADRs: [0001 Better Auth engine](docs/adr/0001-better-auth-engine.md),
-  [0002 OpenAuth deferred](docs/adr/0002-openauth-deferred.md),
-  [0003 Public code provenance](docs/adr/0003-public-code-provenance.md)
+export default createIdpWorker(config);
+```
+
+```ts
+// sst.config.ts, inside run()
+const { IdentityProvider } = await import("sst-idp/sst");
+const { default: config } = await import("./idp.config");
+new IdentityProvider("Id", {
+  config, handler: "worker.ts", domain: "id.example.com", accountId: "<Cloudflare account ID>",
+});
+```
+
+All options are in [docs/config.md](docs/config.md), deployment steps in [docs/deploy.md](docs/deploy.md).
+
+## Develop
+
+```sh
+npm ci
+npm test                           # builds, then runs the examples on workerd with a real D1
+npm run dev:example -- branded     # http://localhost:8787, mails are printed to the terminal
+npm run db:check                   # migrations match the schema the code needs
+```
+
+This repository is public. Names, domains, accounts and settings of real instances stay in the
+instances' own repositories, see [ADR 0003](docs/adr/0003-public-code-provenance.md).
 
 ## License
 
-To be decided before any code is published (see ADR 0003).
+[MIT](LICENSE)
